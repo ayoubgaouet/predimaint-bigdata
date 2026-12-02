@@ -179,3 +179,59 @@ Ajouter les deux bases NoSQL du cahier des charges (section 7.4) et leur modèle
 
 Charger l'historique Kaggle préparé (175 220 mesures, 243 pannes, 671 interventions, 878 erreurs)
 dans `readings_by_machine` et `events_by_machine`, puis interroger une machine et une journée.
+
+---
+
+## Séance S17 : dimanche 29/11/2026 · Historique Kaggle chargé dans Cassandra
+
+### Objectif
+
+Charger l'historique préparé du jeu Azure PdM dans Cassandra et l'interroger par machine et par
+journée (requête Q1) et par machine (requête Q4).
+
+### Ce qui est réalisé
+
+| Élément | Détail |
+| --- | --- |
+| Script | `cassandra/charger_historique.py` : convertit les CSV de `data/prepared/` au format CQL (colonne `day` ajoutée, dates `AAAA-MM-JJ hh:mm:ss+0000`), puis lance `COPY ... FROM` avec `cqlsh`. Option `--echantillon` pour l'extrait de 48 h versionné. Aucune bibliothèque à installer. |
+| Correspondance | `pressure` → `pression`, `vibration`, `volt`, `rotate` ; `source = 'azure_pdm'`. Pannes, interventions et erreurs → `events_by_machine` (`event_type` = `panne`, `maintenance`, `erreur`). |
+| Idempotence | La clé primaire identifie chaque ligne : relancer le chargement réécrit les mêmes lignes, sans doublon. |
+| Démonstration | `cassandra/demo_s17.cql` : 4 requêtes (journée d'une machine, plage horaire, historique d'une machine, événements d'un mois). |
+
+### Résultats des vérifications
+
+| Vérification | Résultat |
+| --- | --- |
+| Mesures | **175 220 lignes** importées en **10 s** (environ 17 500 lignes/s), 0 rejetée ; `count(*)` = 175 220. |
+| Événements | **1 792 lignes** (243 pannes + 671 interventions + 878 erreurs), 0 rejetée ; `count(*)` = 1 792. |
+| Q1 | COMP-03 le 01/04/2015 : 24 mesures horaires, les plus récentes d'abord. `TRACING ON` : « single-partition query », réponse en **4 à 7,5 ms** (3 essais). |
+| Q4 | COMP-03 : 12 pannes en 2015 ; en avril, `error1` le 01/04 puis panne `comp1` le 02/04 à 06:00. |
+
+### Difficultés rencontrées
+
+1. Docker Desktop refusait à nouveau de démarrer : même erreur qu'en S16 sur `Docker\run\dockerInference`.
+2. Après correction, une seconde erreur du même type : `docker-secrets-engine\engine.sock`
+   (« The file cannot be accessed by the system »).
+3. Sous Git Bash, le chemin `/schema/demo_s17.cql` passé à `docker compose exec` était converti en
+   chemin Windows (`C:/Program Files/Git/schema/...`).
+
+### Solutions testées et corrections retenues
+
+| Problème | Correction |
+| --- | --- |
+| 1 et 2 | Fermer Docker, renommer `%LOCALAPPDATA%\Docker\run` puis `%LOCALAPPDATA%\docker-secrets-engine` (fichiers de socket restés d'un arrêt brutal) ; Docker recrée des dossiers neufs et démarre (29.1.3). |
+| 3 | Lancer les commandes depuis PowerShell (aucune conversion), ou préfixer par `MSYS_NO_PATHCONV=1` sous Git Bash. |
+
+### Choix à justifier
+
+- **`COPY` de cqlsh plutôt qu'un programme** : outil fourni avec Cassandra, parallélisé (11 processus),
+  qui écrit par lots ; 17 500 lignes/s suffisent largement pour 175 220 lignes.
+- **Même table pour l'historique et le simulateur** : la colonne `source` les distingue ; les grandeurs
+  absentes d'une source restent vides, ce qui ne coûte rien dans Cassandra.
+- **Partition `(machine_id, day)`** : la journée d'une machine se lit en une seule partition
+  (confirmé par la trace), quel que soit le volume total.
+
+### Prochaine étape (S18, mercredi 02/12)
+
+Spark Structured Streaming : détection d'anomalies (seuils lus dans Redis), écriture dans Cassandra et
+Redis, publication des alertes dans `maintenance.alerts`, point de reprise.

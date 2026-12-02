@@ -15,6 +15,8 @@ Streaming en lecture de Kafka. Stockage NoSQL en place : **Cassandra** (séries 
 | `scripts/demarrer.ps1` | Démarre la pile, crée l'index template, les topics, le schéma Cassandra et les seuils Redis (une commande) |
 | `scripts/initialiser_stockage.ps1` | Applique le schéma Cassandra et charge les seuils dans Redis |
 | `cassandra/schema.cql` | Keyspace `predimaint` et ses 4 tables, conçues à partir des requêtes |
+| `cassandra/charger_historique.py` | Charge l'historique Azure PdM dans Cassandra (175 220 mesures, 1 792 événements) ; `--echantillon` pour l'extrait de 48 h |
+| `cassandra/demo_s17.cql` | Requêtes de démonstration (journée d'une machine, historique des pannes) |
 | `redis/charger_seuils.py` | Charge seuils et machines dans Redis, depuis Odoo (`--odoo`) ou le fichier de référence |
 | `redis/STRUCTURES.md` | Description des clés Redis |
 | `scripts/creer_topics.ps1` | Crée `sensor.readings` (6), `maintenance.alerts` (3), `odoo.events` (3) |
@@ -163,7 +165,17 @@ réutilisent. Le notebook `predimaint_streaming_moyennes.ipynb` s'ouvre dans Jup
 docker compose stop ed-pyspark-jupyter
 ```
 
-### 7. Tableau de bord Kibana
+### 7. Historique dans Cassandra
+
+```powershell
+Set-Location "D:\3GL Alt\mini projet big data et erp\Mini Projet Big Data"
+.\simulator\.venv\Scripts\python.exe cassandra\charger_historique.py
+docker compose exec cassandra cqlsh -k predimaint -f /schema/demo_s17.cql
+```
+
+Le jeu complet (`data/prepared/`) n'est pas dans Git : sans lui, ajouter `--echantillon`.
+
+### 8. Tableau de bord Kibana
 
 Voir `docs/kibana_tableau_de_bord.md`.
 
