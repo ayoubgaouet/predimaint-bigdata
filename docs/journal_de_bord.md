@@ -278,3 +278,37 @@ Redis, publication des alertes dans `maintenance.alerts`, point de reprise.
 ### Prochaine étape
 
 Connecteur `maintenance.alerts` → Odoo (XML-RPC) : une panne injectée doit créer une demande prédictive dans Odoo.
+
+## Séance du 12/12/2026 (suite) · Tableau de bord Kibana et connecteur Kafka → Odoo
+
+### Ce qui est réalisé
+
+| Élément | Détail |
+| --- | --- |
+| Tableau de bord Kibana | « PrediMaint – surveillance des machines » : température moyenne par machine (courbes, 10 s) et tableau des machines au-dessus du seuil ; 15 dernières minutes, rafraîchi toutes les 5 s. Export `kibana/tableau_de_bord_predimaint.ndjson`. |
+| Connecteur | `connecteur/connecteur_odoo.py` : consommateur Kafka (groupe `predimaint-connecteur-odoo`) du topic `maintenance.alerts` ; appel XML-RPC `predimaint.alert.create_from_api` ; seuls les champs acceptés par Odoo sont envoyés. |
+| Aucune perte | Validation manuelle de la position Kafka (`enable.auto.commit = false`), **après** la réponse d'Odoo. |
+| Nouvelle tentative | Odoo injoignable : le même message est renvoyé après 2, 4, 8, 16, 30 s… puis reconnexion automatique. |
+| Message refusé | Erreur métier renvoyée par Odoo (machine ou grandeur inconnue) : écrit dans `connecteur/rejets.jsonl` avec la raison, puis message suivant. |
+| Journal | `connecteur/connecteur.log` : machine, grandeur, valeur, gravité, alerte Odoo créée, demande créée ou existante, délai depuis la mesure. |
+
+### Mesures
+
+| Test | Résultat |
+| --- | --- |
+| Panne « surchauffe » sur PRESSE-02 injectée à 11:04:46 (UTC) | Alerte de surveillance ALR0016 dans Odoo, puis alerte **critique** ALR0017 et **demande prédictive #4 créée** à 11:05:04, soit **18 s** après l'injection. |
+| Délai entre la mesure et l'alerte dans Odoo | **6,4 s** (critique) et 8,5 s (surveillance) : objectif de moins de 10 s atteint. |
+| Odoo arrêté pendant environ 1 minute | 4 nouvelles tentatives (2, 4, 8, 16 s) ; au redémarrage, l'alerte en attente (ALR0019) est créée et rattachée à la demande #4 déjà ouverte : **aucune perte, pas de demande en double**. |
+
+### Choix à justifier
+
+- **Connecteur séparé de Spark** : si Odoo est lent ou arrêté, la détection continue ; les alertes attendent dans Kafka.
+- **XML-RPC et `create_from_api`** : l'API externe standard d'Odoo ; les règles métier (gravité, demande ou rattachement) restent dans Odoo.
+- **Une seule demande par machine** : les alertes suivantes sont rattachées à la demande ouverte (pas de doublons pour le responsable).
+
+### Limites
+
+- Livraison « au moins une fois » : si le connecteur s'arrête entre la réponse d'Odoo et la validation Kafka, l'alerte peut être créée deux fois (la demande, elle, n'est pas dupliquée).
+- Le cas « message refusé » n'a pas encore été testé avec un vrai message invalide.
+- Le pipeline Logstash `alerts` (alertes dans Elasticsearch) n'est pas encore fait.
+

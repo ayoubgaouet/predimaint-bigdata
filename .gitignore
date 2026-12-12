@@ -34,3 +34,6 @@ cassandra/import/
 
 # --- Points de reprise de Spark Streaming (état local, régénéré) ---
 spark/checkpoints/
+
+# --- Connecteur Odoo : messages refusés (données locales) ---
+connecteur/rejets.jsonl

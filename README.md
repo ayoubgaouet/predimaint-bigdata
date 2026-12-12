@@ -31,6 +31,9 @@ Streaming en lecture de Kafka. Stockage NoSQL en place : **Cassandra** (séries 
 | `docs/donnees.md` | Description des données : source, licence, contrôle qualité, choix des machines |
 | `spark/moyennes_streaming.py` | Job Spark Streaming : moyennes par machine, fenêtres d'une minute |
 | `spark/predimaint_streaming_moyennes.ipynb` | Même traitement en notebook |
+| `spark/detection_streaming.py` | Job Spark Streaming : détection d'anomalies (seuils Redis + écart de 3 sigma) |
+| `kibana/tableau_de_bord_predimaint.ndjson` | Export du tableau de bord Kibana (à importer) |
+| `connecteur/connecteur_odoo.py` | Connecteur `maintenance.alerts` → Odoo (XML-RPC, nouvelle tentative, journal) |
 
 ## Versions (identiques au cours, jamais « latest »)
 
@@ -196,6 +199,22 @@ dans Kafka UI (topic `maintenance.alerts`).
 ### 9. Tableau de bord Kibana
 
 Voir `docs/kibana_tableau_de_bord.md`.
+
+### 10. Connecteur Kafka → Odoo
+
+Prérequis : Odoo démarré avec le module `predimaint` (dépôt `predimaint-erp-odoo`) et le job de
+détection lancé (section 8). Le connecteur lit `maintenance.alerts` et appelle
+`predimaint.alert.create_from_api` : une alerte critique crée une demande prédictive dans Odoo.
+
+```powershell
+$env:ODOO_KEY = "<clé d'API Odoo>"   # sinon demandée au clavier ; jamais écrite dans le dépôt
+.\simulator\.venv\Scripts\python.exe connecteur\connecteur_odoo.py
+```
+
+Autres paramètres : `ODOO_URL` (défaut `http://localhost:8070`), `ODOO_DB` (`predimaint`),
+`ODOO_USER` (`admin`). Journal : `connecteur/connecteur.log` ; messages refusés par Odoo :
+`connecteur/rejets.jsonl`. Démonstration : injecter une panne
+(`simulateur.py --panne PRESSE-02 --type surchauffe`), puis Odoo › PrediMaint › Alertes.
 
 ## Arrêter et reprendre
 
