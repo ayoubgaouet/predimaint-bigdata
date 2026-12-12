@@ -235,3 +235,46 @@ journée (requête Q1) et par machine (requête Q4).
 
 Spark Structured Streaming : détection d'anomalies (seuils lus dans Redis), écriture dans Cassandra et
 Redis, publication des alertes dans `maintenance.alerts`, point de reprise.
+
+---
+
+## Séance du 12/12/2026 · Spark Structured Streaming : détection d'anomalies
+
+### Ce qui est réalisé
+
+| Élément | Détail |
+| --- | --- |
+| Job | `spark/detection_streaming.py`, lancé par `scripts/lancer_detection.ps1`. Micro-lot toutes les 5 s sur le topic `sensor.readings`. |
+| Règle 1 : seuil | Mesures mises à plat dans Spark (`stack`, une ligne par machine × grandeur), jointure avec les seuils lus dans Redis (`threshold:<categorie>`, copiés d'Odoo, table diffusée avec `broadcast`) : surveillance ou critique. Un seuil modifié s'applique au lot suivant. |
+| Règle 2 : écart de 3 sigma | Moyenne et variance mobiles exponentielles par machine et par grandeur, gardées dans Redis (`stats:<machine>`). Une **hausse** de plus de 3 écarts-types déclenche une alerte de surveillance (après 60 mesures). |
+| Sorties | Cassandra : `readings_by_machine` (mesures brutes) et nouvelle table `alerts_by_machine`. Redis : `last:<machine>`, `alerts:active`, `alert:<id>`, canal `alerts`. Kafka : topic `maintenance.alerts`, clé = machine, message au format attendu par Odoo (`sensor_ref`, `measure_type`, `value`, `threshold`, `severity`, `alert_date`). |
+| Anti-doublon | Clé Redis `cooldown:<machine>:<grandeur>:<gravité>` avec expiration de 60 s : une machine en panne n'envoie pas une alerte par seconde. |
+| Point de reprise | `spark/checkpoints/detection` : après un arrêt volontaire du job, il a repris au lot 16 et a traité les mesures reçues pendant l'arrêt (aucune perte). |
+
+### Mesures
+
+| Test | Résultat |
+| --- | --- |
+| Panne « vibration » injectée sur POMPE-02 à 08:19:46 (UTC) | 1re alerte (écart de 3 sigma) publiée à 08:19:56, soit **10 s** ; alerte **critique** (seuil 4,5 mm/s dépassé) publiée à 08:20:06, soit **20 s** (la panne monte progressivement). |
+| Délai entre la mesure et la publication de l'alerte | Environ **8 s** (intervalle de 5 s + traitement du lot). |
+| Panne « surchauffe » sur COMP-03 | Alerte critique à 105,2 °C (seuil 105 °C), présente dans Kafka, Redis et Cassandra. |
+| Fonctionnement normal, 3 minutes, 20 machines | **0 fausse alerte** après réglage de la règle 2. |
+
+### Difficultés et corrections
+
+| Problème | Correction |
+| --- | --- |
+| Docker ne démarrait plus : « Virtual Machine Platform not enabled » ; WSL2 non pris en charge. | Activation du composant Windows « Plateforme d'ordinateur virtuel » (`dism /enable-feature /featurename:VirtualMachinePlatform`, droits administrateur) puis redémarrage. |
+| Première version de la règle 2 : fausses alertes sur des machines normales, y compris pour des valeurs **plus basses** que d'habitude. | Écart vers le haut seulement ; moyenne mobile plus lente (α = 0,02, environ 100 s, soit un cycle de production complet) ; pas de règle 2 avant 60 mesures. |
+| Les premiers lots duraient 8 à 11 s pour un intervalle de 5 s (démarrage de la JVM). | Le lot est gardé en mémoire (`persist`) car il est lu deux fois ; les lots suivants restent sous 5 s. |
+| Bibliothèques Python absentes de l'image Spark. | `pip install redis==5.0.8 cassandra-driver==3.29.2` (versions fixes) dans le script de lancement. |
+
+### Choix à justifier
+
+- **`foreachBatch`** : un même lot doit aller vers trois systèmes (Cassandra, Redis, Kafka) ; chaque lot est traité une fois, et le point de reprise garantit qu'aucun lot n'est perdu.
+- **Seuils dans Redis plutôt qu'écrits dans le code** : le responsable les modifie dans Odoo, sans redémarrer Spark.
+- **Deux règles complémentaires** : le seuil détecte une valeur dangereuse ; l'écart de 3 sigma détecte une dérive inhabituelle plus tôt (10 s avant le seuil dans le test POMPE-02).
+
+### Prochaine étape
+
+Connecteur `maintenance.alerts` → Odoo (XML-RPC) : une panne injectée doit créer une demande prédictive dans Odoo.

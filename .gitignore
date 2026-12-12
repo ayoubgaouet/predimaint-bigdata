@@ -31,3 +31,6 @@ desktop.ini
 
 # --- Fichiers convertis pour le chargement Cassandra (régénérés par cassandra/charger_historique.py) ---
 cassandra/import/
+
+# --- Points de reprise de Spark Streaming (état local, régénéré) ---
+spark/checkpoints/

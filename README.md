@@ -175,7 +175,25 @@ docker compose exec cassandra cqlsh -k predimaint -f /schema/demo_s17.cql
 
 Le jeu complet (`data/prepared/`) n'est pas dans Git : sans lui, ajouter `--echantillon`.
 
-### 8. Tableau de bord Kibana
+### 8. Détection d'anomalies (Spark Streaming)
+
+```powershell
+& "D:\3GL Alt\mini projet big data et erp\Mini Projet Big Data\scripts\lancer_detection.ps1"
+```
+
+Le job `spark/detection_streaming.py` lit `sensor.readings` toutes les 5 secondes et applique deux
+règles : **seuil** (seuils de la catégorie lus dans Redis, copiés depuis Odoo) et **écart de plus de
+3 écarts-types** par rapport à la moyenne mobile de la machine. Il écrit les mesures et les alertes
+dans Cassandra (`readings_by_machine`, `alerts_by_machine`), les dernières valeurs et les alertes
+actives dans Redis (`last:`, `alerts:active`, `alert:`, canal `alerts`) et publie chaque alerte dans
+le topic `maintenance.alerts`. Une même alerte n'est republiée qu'après 60 s. Point de reprise :
+`spark/checkpoints/detection` (non versionné).
+
+Démonstration : simulateur lancé, puis dans un 2e terminal
+`python simulateur.py --panne COMP-03 --type surchauffe` ; l'alerte apparaît dans la console Spark et
+dans Kafka UI (topic `maintenance.alerts`).
+
+### 9. Tableau de bord Kibana
 
 Voir `docs/kibana_tableau_de_bord.md`.
 

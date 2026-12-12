@@ -72,3 +72,19 @@ CREATE TABLE IF NOT EXISTS events_by_machine (
   source       text,
   PRIMARY KEY ((machine_id), ts, event_type, detail)
 ) WITH CLUSTERING ORDER BY (ts DESC, event_type ASC, detail ASC);
+
+-- Q5 (séance S18) : « Les alertes détectées pour une machine, un jour donné, les plus récentes d'abord. »
+-- Écrite par Spark Streaming (spark/detection_streaming.py) ; sert à l'historique des alertes
+-- et au calcul du taux de fausses alertes.
+CREATE TABLE IF NOT EXISTS alerts_by_machine (
+  machine_id   text,
+  day          date,
+  ts           timestamp,
+  measure_type text,
+  alert_id     text,
+  value        float,
+  threshold    float,
+  severity     text,      -- 'surveillance' ou 'critique'
+  method       text,      -- 'seuil' ou 'ecart_3_sigma'
+  PRIMARY KEY ((machine_id, day), ts, measure_type)
+) WITH CLUSTERING ORDER BY (ts DESC, measure_type ASC);
