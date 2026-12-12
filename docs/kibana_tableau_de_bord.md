@@ -76,3 +76,15 @@ GET predimaint-sensors-*/_search
             "aggs": { "t_max": { "max": { "field": "temperature" } } } } }
 }
 ```
+
+## 3. Import automatique (sans refaire les étapes)
+
+Le tableau de bord est sauvegardé dans `kibana/tableau_de_bord_predimaint.ndjson`
+(data view, 2 visualisations Lens, tableau de bord). Pour le recréer sur une autre machine :
+
+```powershell
+curl.exe -X POST "http://localhost:5601/api/saved_objects/_import?overwrite=true" -H "kbn-xsrf: true" --form file=@kibana/tableau_de_bord_predimaint.ndjson
+```
+
+Puis menu ☰ › **Dashboards** › **PrediMaint – surveillance des machines**
+(15 dernières minutes, rafraîchi toutes les 5 secondes).
