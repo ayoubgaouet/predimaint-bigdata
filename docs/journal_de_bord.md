@@ -312,3 +312,45 @@ Connecteur `maintenance.alerts` → Odoo (XML-RPC) : une panne injectée doit cr
 - Le cas « message refusé » n'a pas encore été testé avec un vrai message invalide.
 - Le pipeline Logstash `alerts` (alertes dans Elasticsearch) n'est pas encore fait.
 
+## Séance du 17/12/2026 · Tests de montée en charge et de panne
+
+Pile complète sur un seul PC (Docker Desktop, 32 Go de mémoire) : un broker Kafka, un nœud Elasticsearch,
+Logstash avec 2 workers et des lots de 250 messages.
+
+### Montée en charge (`scripts/mesurer_debit.py`, résultats bruts `docs/mesures/debit.csv`)
+
+Le simulateur envoie pendant 30 s ; le script compte les messages produits et attend qu'ils soient tous
+indexés dans Elasticsearch.
+
+| Débit demandé | Messages produits | Débit Kafka réel | Débit d'indexation | Retard après la fin de l'envoi | Pertes |
+| --- | --- | --- | --- | --- | --- |
+| 1 000 msg/s | 29 520 | 973 msg/s | 857 msg/s | 4,1 s | 0 |
+| 5 000 msg/s | 146 260 | 4 829 msg/s | 4 254 msg/s | 4,1 s | 0 |
+| 10 000 msg/s | 271 320 | 8 941 msg/s | 5 460 msg/s | 19,4 s | 0 |
+
+- Jusqu'à 5 000 msg/s (objectif du cahier des charges), la chaîne suit le flux : environ 4 s de retard,
+  dû au rafraîchissement d'Elasticsearch et aux lots de Logstash.
+- À 10 000 msg/s demandés, le simulateur plafonne vers 8 900 msg/s sur ce PC et Logstash indexe environ
+  5 500 msg/s : le retard monte pendant l'envoi puis se résorbe en 19 s.
+- Aucune perte. Ces chiffres valent pour un seul PC qui fait aussi tourner le simulateur.
+
+### Tests de panne (`scripts/tester_panne.py`, résultats bruts `docs/mesures/pannes.csv`)
+
+Envoi de 2 400 messages (20 msg/s pendant 120 s), un service arrêté pendant l'envoi.
+
+| Scénario | Pendant la coupure | Rétablissement (relance → tout indexé) | Pertes | Doublons |
+| --- | --- | --- | --- | --- |
+| Logstash arrêté 60 s | Rien n'est indexé ; les messages attendent dans Kafka | 37,1 s (démarrage de la JVM compris) | 0 | 0 |
+| Broker Kafka arrêté 30 s | Le simulateur garde les messages dans sa file locale | 63,0 s | 0 | 0 |
+
+- Pas de doublon grâce à l'identifiant de document `topic-partition-offset` dans Logstash.
+- Avec un seul broker, l'arrêt de Kafka interrompt le service : un cluster de 3 brokers serait nécessaire
+  pour continuer pendant la panne (non réalisé, mémoire du PC).
+
+### Difficultés et corrections
+
+| Problème | Correction |
+| --- | --- |
+| Le script `demarrer.ps1` s'arrêtait si on redirigeait les messages de Docker (`2>&1`) : PowerShell les prend pour des erreurs. | Lancer le script sans redirection. |
+| Compter les documents juste après l'envoi donnait un chiffre trop bas. | Appel de `_refresh` sur les index avant chaque comptage. |
+

@@ -34,6 +34,8 @@ Streaming en lecture de Kafka. Stockage NoSQL en place : **Cassandra** (séries 
 | `spark/detection_streaming.py` | Job Spark Streaming : détection d'anomalies (seuils Redis + écart de 3 sigma) |
 | `kibana/tableau_de_bord_predimaint.ndjson` | Export du tableau de bord Kibana (à importer) |
 | `connecteur/connecteur_odoo.py` | Connecteur `maintenance.alerts` → Odoo (XML-RPC, nouvelle tentative, journal) |
+| `scripts/mesurer_debit.py` | Montée en charge (1 000 / 5 000 / 10 000 msg/s) → `docs/mesures/debit.csv` |
+| `scripts/tester_panne.py` | Test de panne de Logstash ou du broker Kafka (pertes, doublons, rétablissement) → `docs/mesures/pannes.csv` |
 
 ## Versions (identiques au cours, jamais « latest »)
 
