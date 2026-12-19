@@ -1,0 +1,5 @@
+date,operation,appels,moyenne_ms,mediane_ms,p95_ms,p99_ms,max_ms,operations_par_s
+2026-12-19 08:48:35,cassandra_ecriture_insert,2000,1.638,1.56,2.15,2.418,21.173,611
+2026-12-19 08:48:35,cassandra_lecture_q1_jour,2000,2.481,2.154,3.246,4.622,336.877,403
+2026-12-19 08:48:35,redis_ecriture_hset,2000,0.316,0.299,0.447,0.529,16.816,3164
+2026-12-19 08:48:35,redis_lecture_hgetall,2000,0.23,0.207,0.366,0.47,0.89,4355

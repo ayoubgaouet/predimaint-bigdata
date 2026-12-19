@@ -36,6 +36,11 @@ Streaming en lecture de Kafka. Stockage NoSQL en place : **Cassandra** (séries 
 | `connecteur/connecteur_odoo.py` | Connecteur `maintenance.alerts` → Odoo (XML-RPC, nouvelle tentative, journal) |
 | `scripts/mesurer_debit.py` | Montée en charge (1 000 / 5 000 / 10 000 msg/s) → `docs/mesures/debit.csv` |
 | `scripts/tester_panne.py` | Test de panne de Logstash ou du broker Kafka (pertes, doublons, rétablissement) → `docs/mesures/pannes.csv` |
+| `spark/batch_indicateurs.py` | Job Spark batch : MTBF, disponibilité et score de santé sur l'historique Cassandra → `health_by_day` |
+| `scripts/lancer_batch.ps1` | Lance le job batch (une fois ou toutes les N minutes) puis envoie les résultats dans Odoo |
+| `connecteur/envoyer_sante_odoo.py` | Recopie les indicateurs du batch sur les fiches équipement d'Odoo (XML-RPC) |
+| `spark/resultats/` | Résultats du job batch (JSON daté) |
+| `scripts/mesurer_nosql.py` | Temps de réponse en écriture et en lecture de Cassandra et de Redis → `docs/mesures/nosql.csv` |
 
 ## Versions (identiques au cours, jamais « latest »)
 
@@ -217,6 +222,31 @@ Autres paramètres : `ODOO_URL` (défaut `http://localhost:8070`), `ODOO_DB` (`p
 `ODOO_USER` (`admin`). Journal : `connecteur/connecteur.log` ; messages refusés par Odoo :
 `connecteur/rejets.jsonl`. Démonstration : injecter une panne
 (`simulateur.py --panne PRESSE-02 --type surchauffe`), puis Odoo › PrediMaint › Alertes.
+
+### 11. Spark batch : indicateurs sur l'historique
+
+```powershell
+$env:ODOO_KEY = "<clé d'API Odoo>"             # facultatif : sans elle, les résultats ne vont pas dans Odoo
+& ".\scripts\lancer_batch.ps1"                  # une exécution
+& ".\scripts\lancer_batch.ps1" -Intervalle 60   # exécution planifiée toutes les 60 minutes (Ctrl+C pour arrêter)
+```
+
+Le job `spark/batch_indicateurs.py` lit l'historique dans Cassandra avec le connecteur Spark-Cassandra
+(`com.datastax.spark:spark-cassandra-connector_2.12:3.3.0`, gardé en cache dans `spark/.ivy2`) :
+mesures horaires 2015, pannes, erreurs et alertes temps réel. Il calcule pour chaque machine le MTBF
+(heures observées / pannes), la disponibilité (MTBF / (MTBF + MTTR), **MTTR = hypothèse de 8 h**, le jeu
+de données ne donnant pas la durée des réparations) et un score de santé de 0 à 100. Il écrit dans
+Cassandra (`health_by_day`) et dans `spark/resultats/sante_<date>.json`, que
+`connecteur/envoyer_sante_odoo.py` recopie sur les fiches équipement d'Odoo (score, MTBF, disponibilité).
+
+### 12. Temps de réponse de Cassandra et de Redis
+
+```powershell
+Get-Content -Encoding UTF8 scripts\mesurer_nosql.py | docker compose exec -T ed-pyspark-jupyter python -
+```
+
+2 000 appels successifs par opération (écriture et lecture, Cassandra et Redis) ; résultats dans
+`docs/mesures/nosql.csv`. Les données de test sont supprimées à la fin.
 
 ## Arrêter et reprendre
 

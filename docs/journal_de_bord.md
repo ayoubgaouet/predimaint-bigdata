@@ -354,3 +354,47 @@ Envoi de 2 400 messages (20 msg/s pendant 120 s), un service arrêté pendant l'
 | Le script `demarrer.ps1` s'arrêtait si on redirigeait les messages de Docker (`2>&1`) : PowerShell les prend pour des erreurs. | Lancer le script sans redirection. |
 | Compter les documents juste après l'envoi donnait un chiffre trop bas. | Appel de `_refresh` sur les index avant chaque comptage. |
 
+
+## Séance du 19/12/2026 · Spark batch et temps de réponse NoSQL
+
+### Ce qui est réalisé
+
+| Élément | Détail |
+| --- | --- |
+| Job batch | `spark/batch_indicateurs.py`, lancé par `scripts/lancer_batch.ps1` (une fois, ou toutes les N minutes avec `-Intervalle`). Lecture de Cassandra avec le connecteur Spark-Cassandra `3.3.0` (version fixe, gardé en cache dans `spark/.ivy2`). |
+| Entrées | `readings_by_machine` (historique Azure PdM, mesures horaires 2015), `events_by_machine` (pannes, interventions, erreurs), `alerts_by_machine` (alertes temps réel). |
+| Indicateurs | Heures observées (nombre de mesures horaires) ; pannes (horodatages distincts) ; **MTBF** = heures observées / pannes ; **disponibilité** = MTBF / (MTBF + MTTR) avec un **MTTR supposé de 8 h** (le jeu ne donne pas la durée des réparations ; paramètre `--mttr-heures`) ; **score de santé** = 100 − 15 × pannes des 90 derniers jours − 2 × erreurs des 30 derniers jours − 5 × alertes critiques temps réel, borné entre 0 et 100. |
+| Sorties | Cassandra `health_by_day` (une ligne par machine pour le jour du calcul) ; `spark/resultats/sante_<date>.json` ; fiches équipement d'Odoo (score, MTBF capteurs, disponibilité) par `connecteur/envoyer_sante_odoo.py`. |
+| Temps de réponse NoSQL | `scripts/mesurer_nosql.py` : 2 000 appels successifs par opération, résultats dans `docs/mesures/nosql.csv`. |
+
+### Mesures
+
+| Test | Résultat |
+| --- | --- |
+| Job batch complet | 175 220 mesures, 1 792 événements et 201 alertes lus ; 20 machines calculées. Durée totale **19 à 20 s** : démarrage de Spark 4 s, lecture Cassandra 12 s, calcul 3 s, écriture 0,5 s. |
+| Exemples | PRESSE-05 : 19 pannes, MTBF 461 h, disponibilité 98,3 % ; CONV-02 : 8 pannes, MTBF 1 095 h, disponibilité 99,3 %. |
+| Odoo | 20 fiches équipement mises à jour (score, MTBF, disponibilité). |
+
+| Opération (un client, 2 000 appels) | Moyenne | Médiane | p95 | p99 |
+| --- | --- | --- | --- | --- |
+| Cassandra, écriture (INSERT préparé) | 1,64 ms | 1,56 ms | 2,15 ms | 2,42 ms |
+| Cassandra, lecture Q1 (journée d'une machine, 24 lignes) | 2,48 ms | 2,15 ms | 3,25 ms | 4,62 ms |
+| Redis, écriture (HSET) | 0,32 ms | 0,30 ms | 0,45 ms | 0,53 ms |
+| Redis, lecture (HGETALL des seuils) | 0,23 ms | 0,21 ms | 0,37 ms | 0,47 ms |
+
+Redis répond environ 5 fois (écriture) à 10 fois (lecture) plus vite que Cassandra : c'est pourquoi les seuils, lus à chaque micro-lot,
+et les dernières valeurs sont dans Redis, et l'historique dans Cassandra.
+
+### Difficultés et corrections
+
+| Problème | Correction |
+| --- | --- |
+| Lancé depuis Git Bash, `spark-submit` recevait un chemin Windows (`C:/Program Files/Git/home/...`) : « basedir must be absolute ». | Variable `MSYS_NO_PATHCONV=1` sous Git Bash ; le script PowerShell `lancer_batch.ps1` n'a pas ce problème. |
+| Sous PowerShell, les journaux de Spark (sortie d'erreur) arrêtaient le script en mode `Stop`. | Mode `Continue` le temps de l'appel, puis contrôle du code de retour. |
+| Odoo injoignable depuis le conteneur Spark (Odoo écoute sur la machine Windows). | Le job écrit un fichier de résultats ; un script Windows l'envoie à Odoo par XML-RPC. |
+
+### Choix à justifier
+
+- **Connecteur Spark-Cassandra** plutôt qu'une lecture par le pilote Python : Spark lit les partitions en parallèle et garde l'API DataFrame, comme le job de streaming.
+- **MTTR en paramètre** : le jeu de données ne donne pas la durée des réparations ; plutôt que d'inventer une valeur cachée, l'hypothèse est visible et modifiable.
+- **Même moteur pour le batch et le flux** : Spark, ce qui limite la duplication de logique reprochée à l'architecture Lambda.
